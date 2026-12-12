@@ -35,10 +35,11 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron</h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.2</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
+  <small id="kInfo"></small>
   <label>Modelo</label>
   <select id="mod">
     <option value="claude-haiku-5-5">Claude Haiku 5.5 (rápido e barato — recomendado)</option>
@@ -475,11 +476,11 @@ async function perguntar(texto){
   const usaBearer = !/^sk-ant-api/.test(cfg.key);
   const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
     headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
-  let r = await chamar(usaBearer);
-  if (r.status === 401) r = await chamar(!usaBearer);   // tenta o outro formato antes de desistir
+  let r = await chamar(usaBearer), tentativas = (usaBearer ? 'Bearer ' : 'x-api-key ') + r.status;
+  if (r.status === 401){ r = await chamar(!usaBearer); tentativas += ', ' + (!usaBearer ? 'Bearer ' : 'x-api-key ') + r.status; }   // tenta o outro formato antes de desistir
   if (!r.ok){
     historico.pop();
-    let msg = 'Erro ' + r.status;
+    let msg = 'Erro ' + r.status + ' [' + tentativas + ']';
     try { const j = await r.json(); msg += ': ' + (j.error && j.error.message || ''); } catch(e){}
     throw new Error(msg);
   }
@@ -630,9 +631,10 @@ cv.addEventListener('pointercancel', () => clearTimeout(pressT));
 
 // ====================== TELA DE CONFIG ======================
 const $ = id => document.getElementById(id);
+function infoChave(k){ k = (k||'').trim(); if (!k) return 'Nenhuma chave salva.'; return 'Chave: ' + k.slice(0, 14) + '…' + k.slice(-4) + ' (' + k.length + ' caracteres). Compare com a lista do console.'; }
 function abrirCfg(){
   if (rec){ try{ rec.abort(); }catch(e){} }
-  $('k').value = cfg.key; $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
+  $('k').value = cfg.key; $('kInfo').textContent = infoChave(cfg.key); $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
   $('leg').checked = cfg.leg; $('flip').checked = cfg.flip; $('pitch').value = cfg.pitch; $('rate').value = cfg.rate; $('extra').value = cfg.extra;
   $('sono').value = cfg.sono;
   $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias;
@@ -643,7 +645,7 @@ function abrirCfg(){
   $('cfg').classList.add('on');
 }
 function lerCfg(){
-  cfg.key = $('k').value.trim(); cfg.model = $('mod').value; cfg.wake = $('wake').value.trim() || 'Elétron';
+  cfg.key = $('k').value.replace(/[\s"'“”]/g, ''); cfg.model = $('mod').value; cfg.wake = $('wake').value.trim() || 'Elétron';
   cfg.cont = $('cont').checked; cfg.leg = $('leg').checked; cfg.flip = $('flip').checked; cfg.voice = $('voz').value;
   cfg.pitch = +$('pitch').value; cfg.rate = +$('rate').value; cfg.extra = $('extra').value.trim();
   cfg.sono = Math.max(0, +$('sono').value || 0);
@@ -652,6 +654,7 @@ function lerCfg(){
   cfg.gKey = $('gKey').value.trim(); cfg.gVoz = $('gVoz').value.trim() || 'pt-BR-Chirp3-HD-Charon'; cfg.efeito = +$('efeito').value; aplicarEfeito();
   posicionarTextos();
 }
+$('k').oninput = () => { $('kInfo').textContent = infoChave($('k').value); };
 $('pitch').oninput = () => $('pv').textContent = $('pitch').value;
 $('rate').oninput = () => $('rv').textContent = $('rate').value;
 // ajustes ao vivo (dá para ver atrás do painel ao soltar)
