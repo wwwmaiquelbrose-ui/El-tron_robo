@@ -469,11 +469,14 @@ async function perguntar(texto){
   historico.push({role:'user', content: texto});
   historico = historico.slice(-16);
   while (historico.length && historico[0].role !== 'user') historico.shift();
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method:'POST',
-    headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body: JSON.stringify({model: cfg.model, max_tokens: 400, system: SYSTEM(), messages: historico})
-  });
+  const corpo = JSON.stringify({model: cfg.model, max_tokens: 400, system: SYSTEM(), messages: historico});
+  const base = {'content-type':'application/json','anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
+  // chaves sk-ant-api... usam x-api-key; chaves pessoais novas (ex.: sk-ant-usr...) usam Authorization: Bearer
+  const usaBearer = !/^sk-ant-api/.test(cfg.key);
+  const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
+    headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
+  let r = await chamar(usaBearer);
+  if (r.status === 401) r = await chamar(!usaBearer);   // tenta o outro formato antes de desistir
   if (!r.ok){
     historico.pop();
     let msg = 'Erro ' + r.status;
