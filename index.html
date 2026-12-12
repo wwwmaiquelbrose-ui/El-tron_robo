@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.3</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.4</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -62,6 +62,7 @@
   <input id="reatorY" type="range" min="0.55" max="0.95" step="0.005">
   <label>Tamanho da luz do peito: <span id="rtv"></span></label>
   <input id="reatorTam" type="range" min="0.3" max="0.9" step="0.01">
+  <div class="row"><input id="somReage" type="checkbox"><span>Tela dividida: olhos reagem ao som (experimental). Se o Claude parar de te ouvir, desligue.</span></div>
   <div class="row"><input id="guias" type="checkbox"><span>Mostrar guias de posição (para alinhar com os recortes da carcaça)</span></div>
   <label>Dormir depois de quantos minutos sem conversa (0 = nunca)</label>
   <input id="sono" type="number" min="0" max="240" value="10">
@@ -116,7 +117,7 @@
 'use strict';
 // ====================== CONFIG ======================
 const LS = 'eletron_cfg_v1';
-const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false,
+const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false, somReage:true,
   vozTipo:'eleven', elKey:'', elVoz:'JBFqnCBsd6RMkjVDRZzb', elModelo:'eleven_multilingual_v2', gKey:'', gVoz:'pt-BR-Chirp3-HD-Charon', efeito:0.6};
 let cfg = Object.assign({}, DEF);
 try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(LS) || '{}')); } catch(e) {}
@@ -224,6 +225,7 @@ function lerpP(a, b, k){ for (const key in BASE) a[key] += (b[key] - a[key]) * k
 
 function frame(){
   const t = now();
+  atualizarSom(t);
   // sono automático
   if (state === 'idle' && cfg.sono > 0 && t - ultimoContato > cfg.sono*60000) dormir();
   if (exprAte && t > exprAte && state === 'idle'){ setExpr('neutro'); }
@@ -314,6 +316,29 @@ function frame(){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// ====================== REAGIR AO SOM (tela dividida) ======================
+let somAn = null, somBuf = null, somPiso = 0.02, somNivel = 0, somUltimo = 0, somFalando = false, somErro = false;
+async function iniciarSom(){
+  if (somAn || somErro || cfg.modo !== 'dividida' || !cfg.somReage) return;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
+    const AC = window.AudioContext || window.webkitAudioContext; const c = new AC();
+    const src = c.createMediaStreamSource(st); somAn = c.createAnalyser(); somAn.fftSize = 1024; src.connect(somAn);
+    somBuf = new Uint8Array(somAn.fftSize);
+  } catch(e){ somErro = true; legenda('⚠ Não consegui usar o microfone para reagir ao som: ' + (e.message || e.name), 7000); }
+}
+function atualizarSom(t){
+  if (!somAn || cfg.modo !== 'dividida' || !cfg.somReage || state === 'sleep') { if (somFalando){ somFalando = false; if (state==='speaking') setState('idle'); } return; }
+  somAn.getByteTimeDomainData(somBuf);
+  let s2 = 0; for (const v of somBuf){ const x = (v-128)/128; s2 += x*x; }
+  const rms = Math.sqrt(s2/somBuf.length);
+  somNivel += (rms - somNivel) * 0.35;
+  somPiso = rms < somPiso ? somPiso + (rms - somPiso)*0.05 : somPiso + (rms - somPiso)*0.0015;   // ruído de fundo adaptativo
+  const limiar = somPiso*2.2 + 0.012;
+  if (somNivel > limiar){ somUltimo = t; level = Math.max(level, Math.min(1, (somNivel - limiar)*12)); if (!somFalando){ somFalando = true; contato(); setState('speaking'); look.tx = 0; look.ty = 0; } }
+  else if (somFalando && t - somUltimo > 1100){ somFalando = false; setState('idle'); if (Math.random() < 0.35) setExpr(['feliz','piscadela','pensativo'][Math.floor(Math.random()*3)], 1500); }
+}
 
 // ====================== REATOR DO PEITO ======================
 function desenharReator(t){
@@ -601,7 +626,7 @@ function inicio(){
   document.getElementById('dica').style.display = 'none';
   telaCheia(); manterTela();
   if (!cfg.key && cfg.modo !== 'dividida'){ abrirCfg(); return; }
-  if (cfg.modo === 'dividida'){ setExpr('animado', 3000); return; }
+  if (cfg.modo === 'dividida'){ setExpr('animado', 3000); iniciarSom(); return; }
   setExpr('animado', 3000);
   falar('Oi! Eu sou o Elétron. Toque na tela ou me chame pelo nome.').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
 }
@@ -623,7 +648,7 @@ cv.addEventListener('pointerup', () => {
   ultimoToque = t;
   toqueT = setTimeout(() => {
     contato();
-    if (cfg.modo === 'dividida'){ const op = ['feliz','surpreso','piscadela','envergonhado'][Math.floor(Math.random()*4)]; setExpr(op, 1800); return; }
+    if (cfg.modo === 'dividida'){ iniciarSom(); const op = ['feliz','surpreso','piscadela','envergonhado'][Math.floor(Math.random()*4)]; setExpr(op, 1800); return; }
     if (state === 'speaking'){ pararFala(); setState('idle'); return; }
     if (ouvindo && rec){ try { rec.abort(); } catch(e){} }
     contAtivo = false;
@@ -640,7 +665,7 @@ function abrirCfg(){
   $('k').value = cfg.key; $('kInfo').textContent = infoChave(cfg.key); $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
   $('leg').checked = cfg.leg; $('flip').checked = cfg.flip; $('pitch').value = cfg.pitch; $('rate').value = cfg.rate; $('extra').value = cfg.extra;
   $('sono').value = cfg.sono;
-  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias;
+  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias; $('somReage').checked = cfg.somReage;
   $('vozTipo').value = cfg.vozTipo; $('elKey').value = cfg.elKey; $('elVoz').value = cfg.elVoz; $('elModelo').value = cfg.elModelo; $('gKey').value = cfg.gKey; $('gVoz').value = cfg.gVoz; $('efeito').value = cfg.efeito; $('efv').textContent = cfg.efeito; mostrarCaixasVoz();
   $('oyv').textContent = cfg.olhoY; $('ryv').textContent = cfg.reatorY; $('rtv').textContent = cfg.reatorTam;
   loadVoices(); if (cfg.voice) $('voz').value = cfg.voice;
@@ -652,7 +677,7 @@ function lerCfg(){
   cfg.cont = $('cont').checked; cfg.leg = $('leg').checked; cfg.flip = $('flip').checked; cfg.voice = $('voz').value;
   cfg.pitch = +$('pitch').value; cfg.rate = +$('rate').value; cfg.extra = $('extra').value.trim();
   cfg.sono = Math.max(0, +$('sono').value || 0);
-  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked;
+  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked; cfg.somReage = $('somReage').checked; if (cfg.modo === 'dividida' && cfg.somReage) setTimeout(iniciarSom, 300);
   cfg.vozTipo = $('vozTipo').value; cfg.elKey = $('elKey').value.trim(); cfg.elVoz = $('elVoz').value.trim() || 'JBFqnCBsd6RMkjVDRZzb'; cfg.elModelo = $('elModelo').value;
   cfg.gKey = $('gKey').value.trim(); cfg.gVoz = $('gVoz').value.trim() || 'pt-BR-Chirp3-HD-Charon'; cfg.efeito = +$('efeito').value; aplicarEfeito();
   posicionarTextos();
