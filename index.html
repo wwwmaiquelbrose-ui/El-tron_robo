@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.7</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.8</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -105,6 +105,7 @@
   <input id="rate" type="range" min="0.6" max="1.6" step="0.05" value="1.05">
   <label>Nível de sarcasmo: <span id="sarv"></span> / 10</label>
   <input id="sarcasmo" type="range" min="0" max="10" step="1">
+  <div class="row"><input id="internet" type="checkbox"><span><b>Acesso à internet</b>: pesquisa na web quando precisar (clima, notícias, preços). Custa cerca de US$ 0,01 por pesquisa.</span></div>
   <div class="row"><input id="palavroes" type="checkbox"><span>Pode falar palavrões (desligue quando tiver clientes ou crianças por perto)</span></div>
   <label>Personalidade (instruções extras)</label>
   <textarea id="extra" placeholder="Ex.: Divulgue os chaveiros personalizados quando fizer sentido."></textarea>
@@ -121,7 +122,7 @@
 'use strict';
 // ====================== CONFIG ======================
 const LS = 'eletron_cfg_v1';
-const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false, somReage:true, conversa:true, sarcasmo:8, palavroes:true,
+const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false, somReage:true, conversa:true, sarcasmo:8, palavroes:true, internet:true,
   vozTipo:'eleven', elKey:'', elVoz:'JBFqnCBsd6RMkjVDRZzb', elModelo:'eleven_multilingual_v2', gKey:'', gVoz:'pt-BR-Chirp3-HD-Charon', efeito:0.6};
 let cfg = Object.assign({}, DEF);
 try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(LS) || '{}')); } catch(e) {}
@@ -135,7 +136,7 @@ Regras:
 - Comece a resposta com UMA etiqueta de emoção entre colchetes, que muda a expressão dos seus olhos: ${EMOCOES.map(e=>'['+e+']').join(', ')}. Escolha a que combina com o que você vai dizer. Exemplo: "[animado] Oi! Que bom te ver."
 - Se pedirem para você dormir, comece com [dormir]. Se pedirem para fazer uma cara, use a etiqueta dela.
 - Data e hora atuais: ${new Date().toLocaleString('pt-BR')}.
-${tomSarcasmo()}
+${cfg.internet ? '- Você tem acesso à internet pela ferramenta de pesquisa. Use quando a pergunta depender de informação atual (clima, notícias, preços, horários, resultados de jogos, cotações). Depois resuma em poucas frases faladas, sem ler links nem citar sites, e coloque a etiqueta de emoção no começo da resposta final.' : ''}\n${tomSarcasmo()}
 ${cfg.palavroes ? '- Você pode falar palavrões e gírias pesadas do português do Brasil de forma natural, para dar ênfase e humor, como um amigo desbocado. Xingue situações e coisas, nunca a pessoa com quem fala de forma humilhante, e jamais use insultos racistas, homofóbicos, machistas ou contra qualquer grupo.' : '- Não fale palavrões.'}
 ${cfg.extra ? 'Instruções do dono: ' + cfg.extra : ''}`;
 function tomSarcasmo(){
@@ -509,30 +510,38 @@ async function perguntar(texto){
   historico.push({role:'user', content: texto});
   historico = historico.slice(-16);
   while (historico.length && historico[0].role !== 'user') historico.shift();
-  const corpo = JSON.stringify({model: cfg.model, max_tokens: 400, system: SYSTEM(), messages: historico});
   const base = {'content-type':'application/json','anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
   // chaves sk-ant-api... usam x-api-key; chaves pessoais novas (ex.: sk-ant-usr...) usam Authorization: Bearer
   const usaBearer = !/^sk-ant-api/.test(cfg.key);
-  const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
-    headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
-  let r = await chamar(usaBearer), tentativas = (usaBearer ? 'Bearer ' : 'x-api-key ') + r.status;
-  if (r.status === 401){ r = await chamar(!usaBearer); tentativas += ', ' + (!usaBearer ? 'Bearer ' : 'x-api-key ') + r.status; }   // tenta o outro formato antes de desistir
-  if (!r.ok){
-    historico.pop();
-    let msg = 'Erro ' + r.status + ' [' + tentativas + ']';
-    try { const j = await r.json(); msg += ': ' + (j.error && j.error.message || ''); } catch(e){}
-    throw new Error(msg);
+  const ferramentas = cfg.internet ? [{type:'web_search_20250305', name:'web_search', max_uses:3,
+    user_location:{type:'approximate', city:'Cristal', region:'Rio Grande do Sul', country:'BR', timezone:'America/Sao_Paulo'}}] : undefined;
+  let msgs = historico.slice(), textos = [], tentativas = '';
+  for (let volta = 0; volta < 3; volta++){
+    const corpo = JSON.stringify(Object.assign({model: cfg.model, max_tokens: 700, system: SYSTEM(), messages: msgs}, ferramentas ? {tools: ferramentas} : {}));
+    const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
+      headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
+    let r = await chamar(usaBearer); tentativas = (usaBearer ? 'Bearer ' : 'x-api-key ') + r.status;
+    if (r.status === 401){ r = await chamar(!usaBearer); tentativas += ', ' + (!usaBearer ? 'Bearer ' : 'x-api-key ') + r.status; }   // tenta o outro formato antes de desistir
+    if (!r.ok){
+      historico.pop();
+      let msg = 'Erro ' + r.status + ' [' + tentativas + ']';
+      try { const j = await r.json(); msg += ': ' + (j.error && j.error.message || ''); } catch(e){}
+      throw new Error(msg);
+    }
+    const j = await r.json();
+    textos.push(...(j.content || []).filter(b => b.type === 'text').map(b => b.text));
+    if (j.stop_reason === 'pause_turn'){ msgs = msgs.concat([{role:'assistant', content: j.content}]); continue; }   // pesquisa longa: continua
+    break;
   }
-  const j = await r.json();
-  const out = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
+  const out = textos.join(' ').replace(/\s+/g, ' ').trim();
   historico.push({role:'assistant', content: out || '[neutro] ...'});
   return out;
 }
 
 function separarEmocao(txt){
-  const m = txt.match(/^\s*\[([\wáéíóúãõç]+)\]\s*/i);
+  const m = txt.match(/\[([\wáéíóúãõç]+)\]/i);
   let em = 'neutro', resto = txt;
-  if (m){ em = m[1].toLowerCase(); resto = txt.slice(m[0].length); }
+  if (m){ em = m[1].toLowerCase(); }
   resto = resto.replace(/\[[^\]]*\]/g, '').replace(/[*#_`>]/g, '').trim();
   return {em, resto};
 }
@@ -687,7 +696,7 @@ function abrirCfg(){
   $('k').value = cfg.key; $('kInfo').textContent = infoChave(cfg.key); $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
   $('leg').checked = cfg.leg; $('flip').checked = cfg.flip; $('pitch').value = cfg.pitch; $('rate').value = cfg.rate; $('extra').value = cfg.extra;
   $('sono').value = cfg.sono;
-  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias; $('somReage').checked = cfg.somReage; $('conversa').checked = cfg.conversa; $('sarcasmo').value = cfg.sarcasmo; $('palavroes').checked = cfg.palavroes; $('sarv').textContent = cfg.sarcasmo;
+  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias; $('somReage').checked = cfg.somReage; $('conversa').checked = cfg.conversa; $('sarcasmo').value = cfg.sarcasmo; $('palavroes').checked = cfg.palavroes; $('internet').checked = cfg.internet; $('sarv').textContent = cfg.sarcasmo;
   $('vozTipo').value = cfg.vozTipo; $('elKey').value = cfg.elKey; $('elVoz').value = cfg.elVoz; $('elModelo').value = cfg.elModelo; $('gKey').value = cfg.gKey; $('gVoz').value = cfg.gVoz; $('efeito').value = cfg.efeito; $('efv').textContent = cfg.efeito; mostrarCaixasVoz();
   $('oyv').textContent = cfg.olhoY; $('ryv').textContent = cfg.reatorY; $('rtv').textContent = cfg.reatorTam;
   loadVoices(); if (cfg.voice) $('voz').value = cfg.voice;
@@ -699,7 +708,7 @@ function lerCfg(){
   cfg.cont = $('cont').checked; cfg.leg = $('leg').checked; cfg.flip = $('flip').checked; cfg.voice = $('voz').value;
   cfg.pitch = +$('pitch').value; cfg.rate = +$('rate').value; cfg.extra = $('extra').value.trim();
   cfg.sono = Math.max(0, +$('sono').value || 0);
-  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked; cfg.somReage = $('somReage').checked; cfg.conversa = $('conversa').checked; cfg.sarcasmo = +$('sarcasmo').value; cfg.palavroes = $('palavroes').checked; pausado = false; if (cfg.modo === 'dividida' && cfg.somReage) setTimeout(iniciarSom, 300);
+  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked; cfg.somReage = $('somReage').checked; cfg.conversa = $('conversa').checked; cfg.sarcasmo = +$('sarcasmo').value; cfg.palavroes = $('palavroes').checked; cfg.internet = $('internet').checked; pausado = false; if (cfg.modo === 'dividida' && cfg.somReage) setTimeout(iniciarSom, 300);
   cfg.vozTipo = $('vozTipo').value; cfg.elKey = $('elKey').value.trim(); cfg.elVoz = $('elVoz').value.trim() || 'JBFqnCBsd6RMkjVDRZzb'; cfg.elModelo = $('elModelo').value;
   cfg.gKey = $('gKey').value.trim(); cfg.gVoz = $('gVoz').value.trim() || 'pt-BR-Chirp3-HD-Charon'; cfg.efeito = +$('efeito').value; aplicarEfeito();
   posicionarTextos();
