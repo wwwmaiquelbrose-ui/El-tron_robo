@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.4</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.5</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -47,6 +47,7 @@
   </select>
   <label>Nome para chamar (palavra de ativação)</label>
   <input id="wake" value="Elétron">
+  <div class="row"><input id="conversa" type="checkbox"><span><b>Conversa contínua</b>: depois de responder, ele já volta a ouvir sozinho (sem tocar e sem chamar o nome)</span></div>
   <div class="row"><input id="cont" type="checkbox"><span>Escuta contínua: responde quando ouvir o nome (sem precisar tocar)</span></div>
   <div class="row"><input id="leg" type="checkbox" checked><span>Mostrar legenda do que ele fala</span></div>
   <div class="row"><input id="flip" type="checkbox"><span>Girar a tela 180° (se os olhos ficarem de cabeça para baixo)</span></div>
@@ -117,7 +118,7 @@
 'use strict';
 // ====================== CONFIG ======================
 const LS = 'eletron_cfg_v1';
-const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false, somReage:true,
+const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false, somReage:true, conversa:true,
   vozTipo:'eleven', elKey:'', elVoz:'JBFqnCBsd6RMkjVDRZzb', elModelo:'eleven_multilingual_v2', gKey:'', gVoz:'pt-BR-Chirp3-HD-Charon', efeito:0.6};
 let cfg = Object.assign({}, DEF);
 try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(LS) || '{}')); } catch(e) {}
@@ -174,7 +175,7 @@ let level = 0, shake = 0, ultimoContato = performance.now(), zzz = [], tear = 0,
 function now(){ return performance.now(); }
 function setState(s){ state = s; }
 function setExpr(e, ms){ if (!EXPR[e]) e = 'neutro'; expr = e; exprAte = ms ? now() + ms : 0; if (e === 'bravo') shake = 1; if (e === 'triste') tear = 0; }
-function contato(){ ultimoContato = now(); if (state === 'sleep') acordar(); }
+function contato(){ ultimoContato = now(); pausado = false; if (state === 'sleep') acordar(); }
 
 function roundRect(x,y,w,h,r){ r=Math.max(0,Math.min(r,w/2,h/2)); ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
 function heartPath(s){ ctx.beginPath(); ctx.moveTo(0, s*0.35);
@@ -323,7 +324,7 @@ async function iniciarSom(){
   if (somAn || somErro || cfg.modo !== 'dividida' || !cfg.somReage) return;
   try {
     const st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
-    const AC = window.AudioContext || window.webkitAudioContext; const c = new AC();
+    const AC = window.AudioContext || window.webkitAudioContext; const c = new AC(); window._somCtx = c; try { await c.resume(); } catch(e){}
     const src = c.createMediaStreamSource(st); somAn = c.createAnalyser(); somAn.fftSize = 1024; src.connect(somAn);
     somBuf = new Uint8Array(somAn.fftSize);
   } catch(e){ somErro = true; legenda('⚠ Não consegui usar o microfone para reagir ao som: ' + (e.message || e.name), 7000); }
@@ -364,7 +365,7 @@ function desenharReator(t){
 
 // ====================== SONO ======================
 function dormir(){ if (state === 'sleep') return; pararFala(); setState('sleep'); zzz = []; }
-function acordar(){ setState('idle'); ultimoContato = now(); setExpr('surpreso', 900); setTimeout(()=>{ if (state==='idle') setExpr('feliz', 2500); }, 900); }
+function acordar(){ setState('idle'); ultimoContato = now(); setExpr('surpreso', 900); setTimeout(()=>{ if (state==='idle') setExpr('feliz', 2500); if (conversaAtiva() && !ocupado) conversar(); }, 900); }
 
 // ====================== LEGENDA ======================
 const leg = document.getElementById('legenda');
@@ -526,7 +527,7 @@ function separarEmocao(txt){
 
 // ====================== OUVIR ======================
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, ouvindo = false, ocupado = false, contAtivo = false;
+let rec = null, ouvindo = false, ocupado = false, contAtivo = false, silencios = 0, pausado = false;
 function normaliza(s){ return s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
 
 function ouvirUmaVez(){
@@ -550,6 +551,7 @@ async function conversar(textoPronto){
     if (!texto){ setState('listening'); texto = await ouvirUmaVez(); }
     texto = (texto || '').trim();
     if (!texto) throw new Error('no-speech');
+    silencios = 0;
     contato();
     legenda('🗣 ' + texto, 3500);
     setState('thinking');
@@ -562,16 +564,23 @@ async function conversar(textoPronto){
     setExpr(em, 3500);
   } catch(err){
     const m = String(err && err.message || err);
-    if (m === 'no-speech' || m === 'aborted'){ /* silêncio */ }
+    if (m === 'no-speech'){ silencios++; }
+    else if (m === 'aborted'){ /* cancelado */ }
     else if (m === 'not-allowed' || m === 'service-not-allowed'){ legenda('⚠ Permita o uso do microfone para o Chrome.', 7000); setExpr('triste', 5000); }
     else if (m === 'network'){ legenda('⚠ Sem internet para reconhecer a voz.', 6000); setExpr('triste', 5000); }
     else { legenda('⚠ ' + m, 8000); setExpr('confuso', 5000); }
   } finally {
     if (state !== 'sleep') setState('idle');
-    ocupado = false; ultimoContato = now();
-    if (cfg.cont) setTimeout(loopContinuo, 600);
+    ocupado = false;
+    if (silencios === 0) ultimoContato = now();
+    if (conversaAtiva()){
+      if (silencios >= 6){ silencios = 0; pausado = true; setExpr('sonolento', 4000); legenda('Pausado. Toque na tela ou me chame pelo nome para continuar.', 5000, true); if (cfg.cont) setTimeout(loopContinuo, 600); }
+      else setTimeout(() => { if (conversaAtiva() && !ocupado) conversar(); }, 350);
+    } else if (cfg.cont) setTimeout(loopContinuo, 600);
   }
 }
+
+function conversaAtiva(){ return cfg.conversa && !pausado && iniciado && state !== 'sleep' && cfg.modo !== 'dividida' && !demoAtivo && !document.getElementById('cfg').classList.contains('on'); }
 
 // escuta contínua: espera ouvir o nome (também acorda o robô)
 async function loopContinuo(){
@@ -628,7 +637,7 @@ function inicio(){
   if (!cfg.key && cfg.modo !== 'dividida'){ abrirCfg(); return; }
   if (cfg.modo === 'dividida'){ setExpr('animado', 3000); iniciarSom(); return; }
   setExpr('animado', 3000);
-  falar('Oi! Eu sou o Elétron. Toque na tela ou me chame pelo nome.').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
+  falar(cfg.conversa ? 'Oi! Eu sou o Elétron. Pode falar comigo.' : 'Oi! Eu sou o Elétron. Toque na tela ou me chame pelo nome.').then(()=>{ setState('idle'); if (conversaAtiva()) conversar(); else if (cfg.cont) loopContinuo(); });
 }
 function carinho(){
   pararFala();
@@ -636,7 +645,7 @@ function carinho(){
   setState('idle'); setExpr(op, 0);
   falar(['Hihi, faz cócegas!', 'Ownn, obrigado!', 'Que carinho bom!'][Math.floor(Math.random()*3)]).then(()=>{ setState('idle'); setExpr(op, 2500); });
 }
-cv.addEventListener('pointerdown', () => { prepararAudio(); longo = false; pressT = setTimeout(() => { longo = true; abrirCfg(); }, 2000); });
+cv.addEventListener('pointerdown', () => { prepararAudio(); if (window._somCtx && window._somCtx.state !== 'running') window._somCtx.resume(); longo = false; pressT = setTimeout(() => { longo = true; abrirCfg(); }, 2000); });
 cv.addEventListener('pointerup', () => {
   clearTimeout(pressT);
   if (longo) return;
@@ -650,6 +659,7 @@ cv.addEventListener('pointerup', () => {
     contato();
     if (cfg.modo === 'dividida'){ iniciarSom(); const op = ['feliz','surpreso','piscadela','envergonhado'][Math.floor(Math.random()*4)]; setExpr(op, 1800); return; }
     if (state === 'speaking'){ pararFala(); setState('idle'); return; }
+    if (ouvindo && rec && cfg.conversa && state === 'listening'){ try { rec.abort(); } catch(e){} pausado = true; setState('idle'); legenda('Pausado. Toque de novo para conversar.', 3000, true); return; }
     if (ouvindo && rec){ try { rec.abort(); } catch(e){} }
     contAtivo = false;
     setTimeout(() => conversar(), 150);
@@ -665,7 +675,7 @@ function abrirCfg(){
   $('k').value = cfg.key; $('kInfo').textContent = infoChave(cfg.key); $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
   $('leg').checked = cfg.leg; $('flip').checked = cfg.flip; $('pitch').value = cfg.pitch; $('rate').value = cfg.rate; $('extra').value = cfg.extra;
   $('sono').value = cfg.sono;
-  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias; $('somReage').checked = cfg.somReage;
+  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias; $('somReage').checked = cfg.somReage; $('conversa').checked = cfg.conversa;
   $('vozTipo').value = cfg.vozTipo; $('elKey').value = cfg.elKey; $('elVoz').value = cfg.elVoz; $('elModelo').value = cfg.elModelo; $('gKey').value = cfg.gKey; $('gVoz').value = cfg.gVoz; $('efeito').value = cfg.efeito; $('efv').textContent = cfg.efeito; mostrarCaixasVoz();
   $('oyv').textContent = cfg.olhoY; $('ryv').textContent = cfg.reatorY; $('rtv').textContent = cfg.reatorTam;
   loadVoices(); if (cfg.voice) $('voz').value = cfg.voice;
@@ -677,7 +687,7 @@ function lerCfg(){
   cfg.cont = $('cont').checked; cfg.leg = $('leg').checked; cfg.flip = $('flip').checked; cfg.voice = $('voz').value;
   cfg.pitch = +$('pitch').value; cfg.rate = +$('rate').value; cfg.extra = $('extra').value.trim();
   cfg.sono = Math.max(0, +$('sono').value || 0);
-  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked; cfg.somReage = $('somReage').checked; if (cfg.modo === 'dividida' && cfg.somReage) setTimeout(iniciarSom, 300);
+  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked; cfg.somReage = $('somReage').checked; cfg.conversa = $('conversa').checked; pausado = false; if (cfg.modo === 'dividida' && cfg.somReage) setTimeout(iniciarSom, 300);
   cfg.vozTipo = $('vozTipo').value; cfg.elKey = $('elKey').value.trim(); cfg.elVoz = $('elVoz').value.trim() || 'JBFqnCBsd6RMkjVDRZzb'; cfg.elModelo = $('elModelo').value;
   cfg.gKey = $('gKey').value.trim(); cfg.gVoz = $('gVoz').value.trim() || 'pt-BR-Chirp3-HD-Charon'; cfg.efeito = +$('efeito').value; aplicarEfeito();
   posicionarTextos();
@@ -696,7 +706,7 @@ $('efeito').oninput = () => { cfg.efeito = +$('efeito').value; $('efv').textCont
 $('salvar').onclick = () => {
   lerCfg(); saveCfg(); $('cfg').classList.remove('on');
   iniciado = true; $('dica').style.display = 'none'; telaCheia(); manterTela(); contato();
-  setExpr('feliz', 2500); falar('Configurações salvas!').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
+  setExpr('feliz', 2500); falar('Configurações salvas!').then(()=>{ setState('idle'); if (conversaAtiva()) conversar(); else if (cfg.cont) loopContinuo(); });
 };
 $('testar').onclick = () => { prepararAudio(); lerCfg(); falar('Olá. Eu sou o Elétron, assistente da Elétron3D. Todos os sistemas operando normalmente. Em que posso ajudar?').then(()=>setState('idle')); };
 $('demo').onclick = () => { lerCfg(); demo(); };
