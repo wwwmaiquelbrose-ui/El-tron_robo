@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.2</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.3</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -54,6 +54,7 @@
   <select id="modo">
     <option value="empe">Celular em pé (v3: rosto em cima + luz no peito)</option>
     <option value="deitado">Celular deitado (v1/v2: tela inteira é o rosto)</option>
+    <option value="dividida">Tela dividida com o app do Claude (só os olhos, sem ouvir)</option>
   </select>
   <label>Altura dos olhos (em pé): <span id="oyv"></span></label>
   <input id="olhoY" type="range" min="0.1" max="0.45" step="0.005">
@@ -549,7 +550,7 @@ async function conversar(textoPronto){
 
 // escuta contínua: espera ouvir o nome (também acorda o robô)
 async function loopContinuo(){
-  if (!cfg.cont || ocupado || contAtivo || demoAtivo || document.getElementById('cfg').classList.contains('on')) return;
+  if (cfg.modo === 'dividida' || !cfg.cont || ocupado || contAtivo || demoAtivo || document.getElementById('cfg').classList.contains('on')) return;
   contAtivo = true;
   try {
     const t = await ouvirUmaVez();
@@ -589,8 +590,8 @@ let wakeLock = null;
 async function manterTela(){ try { if ('wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); } } catch(e){} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') manterTela(); });
 async function telaCheia(){
-  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch(e){}
-  try { await screen.orientation.lock(cfg.modo === 'empe' ? 'portrait' : 'landscape'); } catch(e){}
+  if (cfg.modo !== 'dividida'){ try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch(e){} }
+  if (cfg.modo !== 'dividida'){ try { await screen.orientation.lock(cfg.modo === 'empe' ? 'portrait' : 'landscape'); } catch(e){} }
 }
 
 // ====================== TOQUES ======================
@@ -599,7 +600,8 @@ function inicio(){
   if (iniciado) return; iniciado = true;
   document.getElementById('dica').style.display = 'none';
   telaCheia(); manterTela();
-  if (!cfg.key){ abrirCfg(); return; }
+  if (!cfg.key && cfg.modo !== 'dividida'){ abrirCfg(); return; }
+  if (cfg.modo === 'dividida'){ setExpr('animado', 3000); return; }
   setExpr('animado', 3000);
   falar('Oi! Eu sou o Elétron. Toque na tela ou me chame pelo nome.').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
 }
@@ -621,6 +623,7 @@ cv.addEventListener('pointerup', () => {
   ultimoToque = t;
   toqueT = setTimeout(() => {
     contato();
+    if (cfg.modo === 'dividida'){ const op = ['feliz','surpreso','piscadela','envergonhado'][Math.floor(Math.random()*4)]; setExpr(op, 1800); return; }
     if (state === 'speaking'){ pararFala(); setState('idle'); return; }
     if (ouvindo && rec){ try { rec.abort(); } catch(e){} }
     contAtivo = false;
