@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.9</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.9.1</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -141,7 +141,7 @@ Regras:
 - Não use markdown, listas, emojis nem símbolos: sua resposta será lida em voz alta.
 - Comece a resposta com UMA etiqueta de emoção entre colchetes, que muda a expressão dos seus olhos: ${EMOCOES.map(e=>'['+e+']').join(', ')}. Escolha a que combina com o que você vai dizer. Exemplo: "[animado] Oi! Que bom te ver."
 - Se pedirem para você dormir, comece com [dormir]. Se pedirem para fazer uma cara, use a etiqueta dela.
-- Data e hora atuais: ${new Date().toLocaleString('pt-BR')}.
+- Data e hora atuais: ${new Date().toLocaleString('pt-BR', {dateStyle:'full', timeStyle:'short'})}.
 ${cfg.internet === 'paga' ? '- Você tem acesso à internet pela ferramenta de pesquisa. Use quando a pergunta depender de informação atual (clima, notícias, preços, horários, resultados de jogos, cotações). Depois resuma em poucas frases faladas, sem ler links nem citar sites, e coloque a etiqueta de emoção no começo da resposta final.' : cfg.internet === 'gratis' ? '- Você tem ferramentas grátis: clima (previsão do tempo de qualquer cidade; sem cidade, use Cristal-RS), wikipedia (resumo de um assunto), busca_rapida (resposta rápida da web sobre pessoas, lugares e definições) e cotacao (dólar, euro, bitcoin em reais). Use quando ajudar. Para notícias do dia você não tem fonte: diga isso com seu estilo. Resuma em poucas frases faladas e coloque a etiqueta de emoção no começo da resposta final.' : ''}\n${tomSarcasmo()}
 ${cfg.palavroes ? '- Você pode falar palavrões e gírias pesadas do português do Brasil de forma natural, para dar ênfase e humor, como um amigo desbocado. Xingue situações e coisas, nunca a pessoa com quem fala de forma humilhante, e jamais use insultos racistas, homofóbicos, machistas ou contra qualquer grupo.' : '- Não fale palavrões.'}
 ${cfg.extra ? 'Instruções do dono: ' + cfg.extra : ''}`;
@@ -574,8 +574,9 @@ async function perguntar(texto){
     user_location:{type:'approximate', city:'Cristal', region:'Rio Grande do Sul', country:'BR', timezone:'America/Sao_Paulo'}}]
     : cfg.internet === 'gratis' ? FERR_GRATIS : undefined;
   let msgs = historico.slice(), textos = [], tentativas = '';
+  const sistema = SYSTEM();   // igual em todas as voltas (exigido para continuar o raciocínio entre ferramentas)
   for (let volta = 0; volta < 5; volta++){
-    const corpo = JSON.stringify(Object.assign({model: cfg.model, max_tokens: cfg.internet === 'paga' ? 1800 : 1000, system: SYSTEM(), messages: msgs}, ferramentas ? {tools: ferramentas} : {}));
+    const corpo = JSON.stringify(Object.assign({model: cfg.model, max_tokens: cfg.internet === 'paga' ? 1800 : 1000, system: sistema, messages: msgs}, ferramentas ? {tools: ferramentas} : {}));
     const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
       headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
     let r = await chamar(usaBearer); tentativas = (usaBearer ? 'Bearer ' : 'x-api-key ') + r.status;
