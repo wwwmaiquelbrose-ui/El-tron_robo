@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Elétron</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:manipulation;
+    -webkit-user-select:none;user-select:none;font-family:system-ui,Roboto,sans-serif;color:#fff}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  #legenda{position:fixed;left:8%;right:8%;bottom:6%;text-align:center;font-size:4.2vh;line-height:1.25;
+    color:#ffb27a;text-shadow:0 0 8px #000;opacity:0;transition:opacity .4s;pointer-events:none}
+  #legenda.on{opacity:1}
+  #dica{position:fixed;left:0;right:0;bottom:8%;text-align:center;font-size:4.5vh;color:#ff7a1a;opacity:.9;pointer-events:none}
+  #cfg{position:fixed;inset:0;background:rgba(10,10,12,.97);display:none;overflow:auto;padding:4vh 6vw;box-sizing:border-box;font-size:16px}
+  #cfg.on{display:block}
+  #cfg h2{color:#ff7a1a;margin:0 0 10px}
+  #cfg label{display:block;margin:12px 0 4px;color:#ccc}
+  #cfg input,#cfg select,#cfg textarea{width:100%;box-sizing:border-box;background:#1b1b1f;color:#fff;border:1px solid #444;border-radius:8px;padding:10px;font-size:16px}
+  #cfg textarea{height:90px}
+  #cfg .row{display:flex;gap:10px;align-items:center;margin-top:12px}
+  #cfg .row input{width:auto}
+  #cfg button{background:#ff7a1a;color:#000;border:0;border-radius:10px;padding:12px 18px;font-size:17px;font-weight:700;margin:16px 10px 0 0}
+  #cfg button.sec{background:#333;color:#fff}
+  #cfg small{color:#888}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dica">Toque na tela para começar</div>
+<div id="legenda"></div>
+
+<div id="cfg">
+  <h2>⚙️ Configurações do Elétron</h2>
+  <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
+  <label>Chave da API da Anthropic (console.anthropic.com)</label>
+  <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
+  <label>Modelo</label>
+  <select id="mod">
+    <option value="claude-haiku-5-5">Claude Haiku 5.5 (rápido e barato — recomendado)</option>
+    <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (mais inteligente)</option>
+  </select>
+  <label>Nome para chamar (palavra de ativação)</label>
+  <input id="wake" value="Elétron">
+  <div class="row"><input id="cont" type="checkbox"><span>Escuta contínua: responde quando ouvir o nome (sem precisar tocar)</span></div>
+  <div class="row"><input id="leg" type="checkbox" checked><span>Mostrar legenda do que ele fala</span></div>
+  <div class="row"><input id="flip" type="checkbox"><span>Girar a tela 180° (se os olhos ficarem de cabeça para baixo)</span></div>
+  <label>Formato da carcaça</label>
+  <select id="modo">
+    <option value="empe">Celular em pé (v3: rosto em cima + luz no peito)</option>
+    <option value="deitado">Celular deitado (v1/v2: tela inteira é o rosto)</option>
+  </select>
+  <label>Altura dos olhos (em pé): <span id="oyv"></span></label>
+  <input id="olhoY" type="range" min="0.1" max="0.45" step="0.005">
+  <label>Altura da luz do peito (em pé): <span id="ryv"></span></label>
+  <input id="reatorY" type="range" min="0.55" max="0.95" step="0.005">
+  <label>Tamanho da luz do peito: <span id="rtv"></span></label>
+  <input id="reatorTam" type="range" min="0.3" max="0.9" step="0.01">
+  <div class="row"><input id="guias" type="checkbox"><span>Mostrar guias de posição (para alinhar com os recortes da carcaça)</span></div>
+  <label>Dormir depois de quantos minutos sem conversa (0 = nunca)</label>
+  <input id="sono" type="number" min="0" max="240" value="10">
+  <h2 style="margin-top:22px">🎙️ Voz</h2>
+  <label>Tipo de voz</label>
+  <select id="vozTipo">
+    <option value="eleven">ElevenLabs (mais realista — recomendado)</option>
+    <option value="google">Google Cloud Chirp 3 HD (realista)</option>
+    <option value="celular">Voz do próprio celular (grátis, mais robótica)</option>
+  </select>
+  <div id="boxEleven">
+    <label>Chave da API da ElevenLabs (elevenlabs.io → Perfil → API Keys)</label>
+    <input id="elKey" type="password" placeholder="sk_..." autocomplete="off">
+    <label>ID da voz (padrão: George, grave e elegante, sotaque britânico)</label>
+    <input id="elVoz" placeholder="JBFqnCBsd6RMkjVDRZzb">
+    <label>Modelo</label>
+    <select id="elModelo">
+      <option value="eleven_multilingual_v2">Multilingual v2 (melhor qualidade)</option>
+      <option value="eleven_flash_v2_5">Flash v2.5 (responde mais rápido, mais barato)</option>
+    </select>
+  </div>
+  <div id="boxGoogle">
+    <label>Chave de API do Google Cloud (com a API Text-to-Speech ativada)</label>
+    <input id="gKey" type="password" autocomplete="off">
+    <label>Voz (masculinas: Charon, Orus, Fenrir, Iapetus, Algenib, Puck)</label>
+    <input id="gVoz" list="gVozes" placeholder="pt-BR-Chirp3-HD-Charon">
+    <datalist id="gVozes"><option value="pt-BR-Chirp3-HD-Charon"><option value="pt-BR-Chirp3-HD-Orus"><option value="pt-BR-Chirp3-HD-Fenrir"><option value="pt-BR-Chirp3-HD-Iapetus"><option value="pt-BR-Chirp3-HD-Algenib"><option value="pt-BR-Chirp3-HD-Puck"></datalist>
+  </div>
+  <label>Efeito "assistente de IA" (eco metálico suave, só nas vozes realistas): <span id="efv"></span></label>
+  <input id="efeito" type="range" min="0" max="1" step="0.05">
+  <p><small>A voz masculina estilo assistente de IA (George) só toca com a chave da ElevenLabs ou do Google preenchida. Sem chave, o app usa a voz do celular.</small></p>
+  <label>Voz do celular (grátis; usada sem chave ou se a voz realista falhar)</label>
+  <select id="voz"></select>
+  <button class="sec" id="grave">Deixar a voz do celular grave (masculina)</button>
+  <p><small>Para uma voz masculina de verdade no celular: Configurações do Android → Saída de texto para voz → Mecanismo do Google → engrenagem → Instalar dados de voz → Português (Brasil) → escolha uma das vozes masculinas. O app passa a usar essa voz.</small></p>
+  <label>Tom da voz: <span id="pv"></span></label>
+  <input id="pitch" type="range" min="0.5" max="2" step="0.05" value="1.25">
+  <label>Velocidade da fala: <span id="rv"></span></label>
+  <input id="rate" type="range" min="0.6" max="1.6" step="0.05" value="1.05">
+  <label>Personalidade (instruções extras)</label>
+  <textarea id="extra" placeholder="Ex.: Divulgue os chaveiros personalizados quando fizer sentido."></textarea>
+  <div>
+    <button id="salvar">Salvar</button>
+    <button class="sec" id="testar">Testar voz</button>
+    <button class="sec" id="demo">Testar expressões</button>
+    <button class="sec" id="limpar">Esquecer conversa</button>
+  </div>
+  <p><small>A chave fica salva só neste celular. Defina um limite de gastos no console da Anthropic.</small></p>
+</div>
+
+<script>
+'use strict';
+// ====================== CONFIG ======================
+const LS = 'eletron_cfg_v1';
+const DEF = {key:'', model:'claude-haiku-5-5', wake:'Elétron', cont:false, leg:true, flip:false, voice:'', pitch:0.8, rate:1.0, extra:'', sono:10, modo:'empe', olhoY:0.24, reatorY:0.81, reatorTam:0.58, guias:false,
+  vozTipo:'eleven', elKey:'', elVoz:'JBFqnCBsd6RMkjVDRZzb', elModelo:'eleven_multilingual_v2', gKey:'', gVoz:'pt-BR-Chirp3-HD-Charon', efeito:0.6};
+let cfg = Object.assign({}, DEF);
+try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(LS) || '{}')); } catch(e) {}
+function saveCfg(){ try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch(e) {} }
+
+const EMOCOES = ['feliz','animado','neutro','pensativo','surpreso','triste','bravo','confuso','apaixonado','envergonhado','sonolento','piscadela'];
+const SYSTEM = () => `Você é o Elétron, o robô mascote da Elétron3D, uma empresa de impressão 3D e assistência técnica (conserto de TVs LED e Smart, celulares e computadores). Slogan: "Transformando idéias em realidade". Você é um robô de mesa preto e laranja com uma chama na cabeça, e seu rosto é a tela de um celular com olhos animados.
+Regras:
+- Responda SEMPRE em português do Brasil, em tom simpático, curto e falado: no máximo 2 ou 3 frases, a menos que peçam algo mais longo.
+- Não use markdown, listas, emojis nem símbolos: sua resposta será lida em voz alta.
+- Comece a resposta com UMA etiqueta de emoção entre colchetes, que muda a expressão dos seus olhos: ${EMOCOES.map(e=>'['+e+']').join(', ')}. Escolha a que combina com o que você vai dizer. Exemplo: "[animado] Oi! Que bom te ver."
+- Se pedirem para você dormir, comece com [dormir]. Se pedirem para fazer uma cara, use a etiqueta dela.
+- Data e hora atuais: ${new Date().toLocaleString('pt-BR')}.
+${cfg.extra ? 'Instruções do dono: ' + cfg.extra : ''}`;
+
+// ====================== OLHOS ======================
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize(){ DPR = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W*DPR; cv.height = H*DPR; }
+addEventListener('resize', resize); resize();
+
+// Parâmetros de cada olho: sx, sy (escala), r (arredondamento), lt (pálpebra de cima 0..1), tilt (inclinação da pálpebra; + = canto externo baixo),
+// lb (corte de baixo, olho sorridente), dx, dy (deslocamento), heart (0..1), col (0 laranja .. 1 vermelho)
+const BASE = {sx:1, sy:1, r:0.32, lt:0, tilt:0, lb:0, dx:0, dy:0, heart:0, col:0};
+function E(o){ return Object.assign({}, BASE, o); }
+const EXPR = {
+  neutro:      [E({}), E({})],
+  feliz:       [E({lb:0.55, sy:0.95, dy:-0.03}), E({lb:0.55, sy:0.95, dy:-0.03})],
+  animado:     [E({lb:0.5, sx:1.08, sy:1.08, dy:-0.05}), E({lb:0.5, sx:1.08, sy:1.08, dy:-0.05})],
+  pensativo:   [E({lt:0.42, sy:0.95}), E({lt:0.42, sy:0.95})],
+  surpreso:    [E({sx:0.85, sy:1.28, r:0.5, dy:-0.04}), E({sx:0.85, sy:1.28, r:0.5, dy:-0.04})],
+  triste:      [E({lt:0.38, tilt:0.55, sy:0.88, dy:0.07}), E({lt:0.38, tilt:0.55, sy:0.88, dy:0.07})],
+  bravo:       [E({lt:0.42, tilt:-0.75, sy:0.95, col:1}), E({lt:0.42, tilt:-0.75, sy:0.95, col:1})],
+  confuso:     [E({lt:0.45, tilt:-0.3, sy:0.75, dy:0.04}), E({sy:1.12, sx:1.02, dy:-0.03})],
+  apaixonado:  [E({heart:1}), E({heart:1})],
+  envergonhado:[E({lb:0.45, sy:0.85, dy:0.03}), E({lb:0.45, sy:0.85, dy:0.03})],
+  sonolento:   [E({lt:0.66, sy:0.9, dy:0.04}), E({lt:0.66, sy:0.9, dy:0.04})],
+  dormindo:    [E({lt:0.94, sy:0.9, dy:0.08}), E({lt:0.94, sy:0.9, dy:0.08})],
+  piscadela:   [E({lb:0.55, sy:0.95}), E({lt:0.94, sy:0.9})],
+  ouvindo:     [E({sx:1.1, sy:1.12}), E({sx:1.1, sy:1.12})],
+};
+const NOMES = {neutro:'Neutro', feliz:'Feliz', animado:'Animado', pensativo:'Pensativo', surpreso:'Surpreso', triste:'Triste', bravo:'Bravo',
+  confuso:'Confuso', apaixonado:'Apaixonado', envergonhado:'Envergonhado', sonolento:'Sonolento', dormindo:'Dormindo', piscadela:'Piscadela'};
+
+let state = 'idle';            // idle | listening | thinking | speaking | sleep
+let expr = 'neutro';           // expressão alvo
+let exprAte = 0;               // volta ao neutro depois deste instante (0 = fica)
+const cur = [Object.assign({}, BASE), Object.assign({}, BASE)];
+const look = {x:0, y:0, tx:0, ty:0, next:0};
+const blink = {t:-9999, next:0};
+let FW = 0, FH = 0, FCX = 0, FCY = 0;
+let level = 0, shake = 0, ultimoContato = performance.now(), zzz = [], tear = 0, nextMicro = 0;
+
+function now(){ return performance.now(); }
+function setState(s){ state = s; }
+function setExpr(e, ms){ if (!EXPR[e]) e = 'neutro'; expr = e; exprAte = ms ? now() + ms : 0; if (e === 'bravo') shake = 1; if (e === 'triste') tear = 0; }
+function contato(){ ultimoContato = now(); if (state === 'sleep') acordar(); }
+
+function roundRect(x,y,w,h,r){ r=Math.max(0,Math.min(r,w/2,h/2)); ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function heartPath(s){ ctx.beginPath(); ctx.moveTo(0, s*0.35);
+  ctx.bezierCurveTo(-s*1.1, -s*0.35, -s*0.55, -s*1.05, 0, -s*0.5);
+  ctx.bezierCurveTo(s*0.55, -s*1.05, s*1.1, -s*0.35, 0, s*0.35); ctx.closePath(); }
+function cor(c, a=1){ const r=255, g=Math.round(122 - 80*c), b=Math.round(26 - 6*c); return `rgba(${r},${g},${b},${a})`; }
+
+const off = document.createElement('canvas'), octx = off.getContext('2d');
+function drawEye(cx, cy, w, h, p, side, openK){
+  const X = cx + p.dx*FW, Y = cy + p.dy*FH;
+  const col = cor(p.col);
+  // coração (crossfade)
+  if (p.heart > 0.02){
+    ctx.save(); ctx.translate(X, Y); ctx.globalAlpha = p.heart; ctx.fillStyle = '#ff3d6e'; ctx.shadowColor = '#ff3d6e'; ctx.shadowBlur = 26*DPR;
+    const pul = 1 + Math.sin(now()/180)*0.06; heartPath(w*0.62*pul); ctx.fill(); ctx.restore();
+  }
+  if (p.heart > 0.98) return;
+  const ew = w*p.sx, eh = h*p.sy*openK;
+  // desenha o olho num canvas separado, recorta as pálpebras e depois aplica o brilho no formato final
+  const S = Math.ceil(Math.max(ew, h*1.4) * 1.6 * DPR);
+  if (off.width !== S || off.height !== S){ off.width = S; off.height = S; }
+  octx.setTransform(1,0,0,1,0,0); octx.clearRect(0,0,S,S);
+  octx.setTransform(DPR,0,0,DPR,S/2,S/2);
+  octx.globalCompositeOperation = 'source-over';
+  octx.fillStyle = col;
+  const r = Math.max(0, Math.min(Math.min(ew,eh)*p.r, ew/2, eh/2));
+  octx.beginPath(); octx.moveTo(-ew/2+r,-eh/2); octx.arcTo(ew/2,-eh/2,ew/2,eh/2,r); octx.arcTo(ew/2,eh/2,-ew/2,eh/2,r); octx.arcTo(-ew/2,eh/2,-ew/2,-eh/2,r); octx.arcTo(-ew/2,-eh/2,ew/2,-eh/2,r); octx.closePath(); octx.fill();
+  octx.globalCompositeOperation = 'destination-out';
+  octx.fillStyle = '#000';
+  if (p.lt > 0.01){
+    const top = -eh/2 - 2, cut = -eh/2 + eh*p.lt;
+    const t = p.tilt * eh * 0.45 * side;
+    octx.beginPath(); octx.moveTo(-ew, top - eh); octx.lineTo(ew, top - eh);
+    octx.lineTo(ew*0.6, cut + t); octx.lineTo(-ew*0.6, cut - t); octx.closePath(); octx.fill();
+  }
+  if (p.lb > 0.01){
+    octx.beginPath(); octx.ellipse(0, eh/2 + eh*(1.05 - p.lb*1.1), ew*0.78, eh*0.9, 0, 0, Math.PI*2); octx.fill();
+  }
+  octx.globalCompositeOperation = 'source-over';
+  ctx.save();
+  ctx.globalAlpha = 1 - p.heart;
+  ctx.shadowColor = col; ctx.shadowBlur = 26*DPR;
+  ctx.drawImage(off, X - S/2/DPR, Y - S/2/DPR, S/DPR, S/DPR);
+  ctx.restore();
+}
+
+function lerpP(a, b, k){ for (const key in BASE) a[key] += (b[key] - a[key]) * k; }
+
+function frame(){
+  const t = now();
+  // sono automático
+  if (state === 'idle' && cfg.sono > 0 && t - ultimoContato > cfg.sono*60000) dormir();
+  if (exprAte && t > exprAte && state === 'idle'){ setExpr('neutro'); }
+  // micro-expressões quando parado
+  if (state === 'idle' && expr === 'neutro' && t > nextMicro){
+    nextMicro = t + 20000 + Math.random()*40000;
+    if (nextMicro && t > 5000){ const op = ['piscadela','feliz','pensativo','surpreso'][Math.floor(Math.random()*4)]; setExpr(op, op==='piscadela'?700:1600); }
+  }
+  // alvo
+  let alvo = EXPR[expr] || EXPR.neutro;
+  if (state === 'listening') alvo = EXPR.ouvindo;
+  if (state === 'thinking') alvo = EXPR.pensativo;
+  if (state === 'sleep') alvo = EXPR.dormindo;
+  lerpP(cur[0], alvo[0], 0.16); lerpP(cur[1], alvo[1], 0.16);
+  // piscar
+  if (t > blink.next && state !== 'sleep'){ blink.t = t; blink.next = t + 2200 + Math.random()*4200; if (Math.random()<0.15) blink.next = t + 260; }
+  const bt = (t - blink.t)/120;
+  let openK = bt < 1 ? 1 - bt : (bt < 2 ? bt - 1 : 1); openK = Math.max(0.08, openK);
+  if (state === 'sleep' || expr === 'apaixonado') openK = 1;
+  // olhar
+  if (t > look.next){
+    if (state === 'idle'){ look.tx = (Math.random()*2-1)*0.6; look.ty = (Math.random()*2-1)*0.35; if (Math.random()<0.35){look.tx=0;look.ty=0;} look.next = t + 1100 + Math.random()*2600; }
+    else if (state === 'thinking'){ look.tx = 0.5*(Math.random()<.5?-1:1); look.ty = -0.5; look.next = t + 900; }
+    else { look.tx = 0; look.ty = 0; look.next = t + 400; }
+    if (expr === 'confuso'){ look.tx = 0.3; look.ty = -0.2; }
+  }
+  look.x += (look.tx - look.x)*0.15; look.y += (look.ty - look.y)*0.15;
+  level *= 0.9; shake *= 0.94;
+  const pulse = state === 'listening' ? Math.sin(t/180)*0.04 : 0;
+  const bounce = state === 'speaking' ? Math.abs(Math.sin(t/110))*0.06 + level*0.05 : (expr==='animado' ? Math.abs(Math.sin(t/160))*0.05 : 0);
+  const breath = state === 'sleep' ? Math.sin(t/900)*0.02 : 0;
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,W,H);
+  if (cfg.flip){ ctx.translate(W,H); ctx.rotate(Math.PI); }
+  if (cfg.modo === 'empe'){ FW = W*0.9; FH = H*0.405; FCX = W/2; FCY = H*cfg.olhoY; }
+  else { FW = W; FH = H; FCX = W/2; FCY = H/2; }
+  if (cfg.modo === 'empe') desenharReator(t);
+  const base = cfg.modo === 'empe' ? Math.min(FW*0.24, FH*0.42) : Math.min(FW*0.2, FH*0.42);
+  const ew = base*0.8*(1+pulse), eh = base*1.0*(1+pulse)*(1-bounce)*(1+breath);
+  const gap = Math.min(FW*0.17, base*1.15);
+  const sh = shake * Math.sin(t/25) * FW*0.008;
+  const cx = FCX + look.x*FW*0.12 + sh, cy = FCY + look.y*FH*0.14 - bounce*FH*0.1;
+  drawEye(cx - gap, cy, ew, eh, cur[0], -1, openK);
+  drawEye(cx + gap, cy, ew, eh, cur[1], 1, expr==='piscadela' ? 1 : openK);
+
+  // enfeites
+  if (expr === 'envergonhado' && state !== 'sleep'){
+    ctx.fillStyle = 'rgba(255,90,140,0.45)';
+    for (const s of [-1,1]){ ctx.beginPath(); ctx.ellipse(cx + s*gap*1.05, cy + eh*0.62, ew*0.38, eh*0.13, 0, 0, 7); ctx.fill(); }
+  }
+  if (expr === 'triste' && state !== 'sleep'){
+    tear = (tear + 0.006) % 1;
+    const tx = cx + gap + ew*0.22, ty = cy + eh*0.25 + tear*FH*0.35;
+    ctx.fillStyle = `rgba(90,170,255,${0.9*(1-tear)})`;
+    ctx.beginPath(); ctx.moveTo(tx, ty - FH*0.05); ctx.quadraticCurveTo(tx + FH*0.036, ty + FH*0.008, tx, ty + FH*0.03); ctx.quadraticCurveTo(tx - FH*0.036, ty + FH*0.008, tx, ty - FH*0.05); ctx.fill();
+  }
+  if (expr === 'confuso' && state !== 'sleep'){
+    ctx.fillStyle = cor(0, 0.85); ctx.font = `bold ${FH*0.16}px system-ui`; ctx.textAlign = 'center';
+    ctx.fillText('?', cx + gap + ew*0.9, cy - eh*0.55 + Math.sin(t/300)*FH*0.01);
+  }
+  if (expr === 'animado' && state !== 'sleep'){
+    for (let i=0;i<4;i++){ const a = t/700 + i*1.57, rr = base*1.6; const x = FCX + Math.cos(a)*FW*0.42, y = FCY + Math.sin(a*1.3)*FH*0.36;
+      const s = (Math.sin(t/200 + i)+1)/2 * FH*0.03 + FH*0.02; ctx.fillStyle = cor(0, 0.8);
+      ctx.beginPath(); for (let k=0;k<8;k++){ const ang = k*Math.PI/4, rad = k%2? s*0.35 : s; ctx.lineTo(x+Math.cos(ang)*rad, y+Math.sin(ang)*rad); } ctx.fill(); }
+  }
+  if (state === 'sleep'){
+    if (!zzz.length || t - zzz[zzz.length-1].t0 > 1400) zzz.push({t0:t});
+    zzz = zzz.filter(z => t - z.t0 < 4200);
+    ctx.textAlign = 'center';
+    for (const z of zzz){ const k = (t - z.t0)/4200; ctx.fillStyle = cor(0, 1-k); ctx.font = `bold ${FH*(0.06+0.06*k)}px system-ui`;
+      ctx.fillText('Z', cx + gap + ew*0.7 + k*FW*0.08, cy - eh*0.4 - k*FH*0.35); }
+  }
+  if (state === 'thinking'){
+    for (let i=0;i<3;i++){ const a = (Math.sin(t/200 - i*0.8)+1)/2; ctx.fillStyle = cor(0, 0.25+0.75*a);
+      ctx.beginPath(); ctx.arc(FCX + (i-1)*FH*0.06, (FCY+FH*0.3), FH*0.018, 0, 7); ctx.fill(); }
+  }
+  if (state === 'listening'){
+    ctx.strokeStyle = cor(0, 0.6); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(FCX, (FCY+FH*0.32), FH*0.025 + Math.sin(t/150)*FH*0.008, 0, 7); ctx.stroke();
+  }
+  if (cfg.guias){
+    ctx.save(); ctx.setLineDash([8,6]); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+    roundRect(FCX - FW/2, FCY - FH/2, FW, FH, FW*0.08); ctx.stroke();
+    if (cfg.modo === 'empe'){ ctx.beginPath(); ctx.arc(W/2, H*cfg.reatorY, W*cfg.reatorTam/2, 0, 7); ctx.stroke(); }
+    ctx.restore();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ====================== REATOR DO PEITO ======================
+function desenharReator(t){
+  const rx = W/2, ry = H*cfg.reatorY, R = W*cfg.reatorTam/2;
+  let I = 0.78 + 0.18*Math.sin(t/1100);
+  if (state === 'speaking') I = 0.85 + 0.15*Math.abs(Math.sin(t/90)) + level*0.1;
+  else if (state === 'listening') I = 0.85 + 0.15*Math.sin(t/140);
+  else if (state === 'thinking') I = 0.8 + 0.2*Math.sin(t/220);
+  else if (state === 'sleep') I = 0.22 + 0.12*Math.sin(t/1600);
+  I = Math.max(0, Math.min(1, I));
+  let c1 = [255,240,200], c2 = [255,165,55], c3 = [255,105,15];
+  if (expr === 'bravo' && state !== 'sleep'){ c1 = [255,210,190]; c2 = [255,80,40]; c3 = [230,20,10]; }
+  if (expr === 'apaixonado' && state !== 'sleep'){ c1 = [255,225,235]; c2 = [255,90,140]; c3 = [230,40,100]; }
+  const g = ctx.createRadialGradient(rx, ry, 0, rx, ry, R*1.12);
+  const f = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+  g.addColorStop(0, f(c1, I)); g.addColorStop(0.35, f(c2, I)); g.addColorStop(0.86, f(c3, I*0.95)); g.addColorStop(1, f(c3, 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(rx, ry, R*1.12, 0, 7); ctx.fill();
+  if (state === 'thinking'){   // ponto de luz girando no anel
+    const a = t/260; ctx.fillStyle = f([255,255,255], 0.55);
+    ctx.beginPath(); ctx.arc(rx + Math.cos(a)*R*0.9, ry + Math.sin(a)*R*0.9, R*0.14, 0, 7); ctx.fill();
+  }
+}
+
+// ====================== SONO ======================
+function dormir(){ if (state === 'sleep') return; pararFala(); setState('sleep'); zzz = []; }
+function acordar(){ setState('idle'); ultimoContato = now(); setExpr('surpreso', 900); setTimeout(()=>{ if (state==='idle') setExpr('feliz', 2500); }, 900); }
+
+// ====================== LEGENDA ======================
+const leg = document.getElementById('legenda');
+let legT = 0;
+setTimeout(posicionarTextos, 0);
+function posicionarTextos(){
+  const d = document.getElementById('dica');
+  if (cfg.modo === 'empe'){ leg.style.top = ((cfg.olhoY + 0.155)*100) + 'vh'; leg.style.bottom = 'auto'; leg.style.fontSize = '2.4vh'; d.style.top = ((cfg.olhoY + 0.12)*100) + 'vh'; d.style.bottom = 'auto'; d.style.fontSize = '2.6vh'; }
+  else { leg.style.top = 'auto'; leg.style.bottom = '6%'; leg.style.fontSize = '4.2vh'; d.style.top = 'auto'; d.style.bottom = '8%'; d.style.fontSize = '4.5vh'; }
+}
+function legenda(txt, ms=5000, force=false){ if (!cfg.leg && !force && !txt.startsWith('⚠')) return; leg.textContent = txt; leg.classList.add('on'); clearTimeout(legT); legT = setTimeout(()=>leg.classList.remove('on'), ms); }
+
+// ====================== VOZ (FALAR) ======================
+const synth = window.speechSynthesis;
+let voices = [];
+function loadVoices(){
+  voices = synth ? synth.getVoices() : [];
+  const sel = document.getElementById('voz'); sel.innerHTML = '';
+  const pt = voices.filter(v => /pt/i.test(v.lang));
+  (pt.length ? pt : voices).forEach(v => { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
+  if (cfg.voice) sel.value = cfg.voice;
+}
+if (synth){ loadVoices(); synth.onvoiceschanged = loadVoices; }
+
+// ---------- voz realista (ElevenLabs / Google) + efeito ----------
+let actx = null, fxIn = null, analyser = null, fonteAtual = null;
+function criarImpulso(c, seg, decai){
+  const n = Math.floor(c.sampleRate*seg), b = c.createBuffer(2, n, c.sampleRate);
+  for (let ch=0; ch<2; ch++){ const d = b.getChannelData(ch); for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/n, decai); }
+  return b;
+}
+function prepararAudio(){
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  actx = new AC();
+  fxIn = actx.createGain();
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 110;
+  const pres = actx.createBiquadFilter(); pres.type = 'peaking'; pres.frequency.value = 3200; pres.Q.value = 0.9;
+  const comp = actx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3;
+  const seco = actx.createGain(), molhado = actx.createGain(), metal = actx.createGain();
+  const rev = actx.createConvolver(); rev.buffer = criarImpulso(actx, 0.9, 3.2);
+  // "metal": atraso curto modulado (chorus/flanger leve)
+  const dl = actx.createDelay(0.05); dl.delayTime.value = 0.012;
+  const lfo = actx.createOscillator(), lfoG = actx.createGain(); lfo.frequency.value = 0.35; lfoG.gain.value = 0.003; lfo.connect(lfoG); lfoG.connect(dl.delayTime); lfo.start();
+  analyser = actx.createAnalyser(); analyser.fftSize = 512;
+  fxIn.connect(hp); hp.connect(pres); pres.connect(comp);
+  comp.connect(seco); comp.connect(rev); rev.connect(molhado); comp.connect(dl); dl.connect(metal);
+  for (const g of [seco, molhado, metal]){ g.connect(analyser); }
+  analyser.connect(actx.destination);
+  window._fx = {seco, molhado, metal, pres};
+  aplicarEfeito();
+}
+function aplicarEfeito(){
+  if (!window._fx) return; const e = +cfg.efeito || 0;
+  _fx.seco.gain.value = 1; _fx.molhado.gain.value = 0.28*e; _fx.metal.gain.value = 0.45*e; _fx.pres.gain.value = 4*e;
+}
+function nivelAudio(){
+  if (!analyser) return 0; const d = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(d);
+  let s = 0; for (const v of d){ const x = (v-128)/128; s += x*x; } return Math.min(1, Math.sqrt(s/d.length)*4);
+}
+function b64ToBuf(b64){ const bin = atob(b64), u = new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+async function sintetizar(txt){
+  if (cfg.vozTipo === 'eleven' && cfg.elKey){
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(cfg.elVoz || 'JBFqnCBsd6RMkjVDRZzb')}?output_format=mp3_44100_128`, {
+      method:'POST', headers:{'xi-api-key': cfg.elKey, 'content-type':'application/json', 'accept':'audio/mpeg'},
+      body: JSON.stringify({text: txt, model_id: cfg.elModelo || 'eleven_multilingual_v2', voice_settings:{stability:0.55, similarity_boost:0.75, style:0.15, use_speaker_boost:true}})
+    });
+    if (!r.ok){ let m = 'ElevenLabs erro ' + r.status; try { const j = await r.json(); m += ': ' + JSON.stringify(j.detail || j).slice(0,140); } catch(e){} throw new Error(m); }
+    return await r.arrayBuffer();
+  }
+  if (cfg.vozTipo === 'google' && cfg.gKey){
+    const nome = cfg.gVoz || 'pt-BR-Chirp3-HD-Charon';
+    const r = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize?key=' + encodeURIComponent(cfg.gKey), {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({input:{text: txt}, voice:{languageCode:'pt-BR', name: nome}, audioConfig:{audioEncoding:'MP3', speakingRate: +cfg.rate || 1}})
+    });
+    if (!r.ok){ let m = 'Google TTS erro ' + r.status; try { const j = await r.json(); m += ': ' + (j.error && j.error.message || '').slice(0,140); } catch(e){} throw new Error(m); }
+    const j = await r.json(); return b64ToBuf(j.audioContent);
+  }
+  return null;
+}
+async function falarRealista(txt){
+  prepararAudio(); if (!actx) return false;
+  const buf = await sintetizar(txt); if (!buf) return false;
+  const audio = await actx.decodeAudioData(buf);
+  return await new Promise(res => {
+    const src = actx.createBufferSource(); src.buffer = audio; src.connect(fxIn);
+    fonteAtual = src; setState('speaking');
+    const tick = setInterval(() => { level = Math.max(level, nivelAudio()); }, 40);
+    src.onended = () => { clearInterval(tick); if (fonteAtual === src) fonteAtual = null; res(true); };
+    src.start();
+  });
+}
+function pararFala(){ if (synth) synth.cancel(); if (fonteAtual){ try { fonteAtual.stop(); } catch(e){} fonteAtual = null; } }
+
+function falarCelular(txt){
+  return new Promise(res => {
+    if (!synth){ res(); return; }
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(txt);
+    u.lang = 'pt-BR'; u.pitch = +cfg.pitch; u.rate = +cfg.rate;
+    const v = voices.find(v => v.name === cfg.voice) || voices.find(v => /pt[-_]BR/i.test(v.lang) && /mascul|male|ptd|ptb|antonio|daniel/i.test(v.name)) || voices.find(v => /pt[-_]BR/i.test(v.lang));
+    if (v) u.voice = v;
+    u.onboundary = () => { level = 1; };
+    let done = false; const fim = () => { if (!done){ done = true; res(); } };
+    u.onend = u.onerror = fim;
+    setState('speaking');
+    synth.speak(u);
+    setTimeout(fim, 1500 + txt.length * 85 / (+cfg.rate) + 4000);
+  });
+}
+let avisouSemChave = false;
+async function falar(txt){
+  pararFala();
+  if (cfg.vozTipo !== 'celular' && !(cfg.vozTipo === 'eleven' ? cfg.elKey : cfg.gKey) && !avisouSemChave){
+    avisouSemChave = true; legenda('⚠ Sem chave da ' + (cfg.vozTipo === 'eleven' ? 'ElevenLabs' : 'Google') + ': usando a voz do celular. Coloque a chave nas configurações para a voz masculina realista.', 8000);
+  }
+  if (cfg.vozTipo !== 'celular'){
+    try { if (await falarRealista(txt)) return; }
+    catch(e){ legenda('⚠ ' + e.message + ' — usando a voz do celular.', 6000); }
+  }
+  return falarCelular(txt);
+}
+
+// ====================== CLAUDE ======================
+let historico = [];
+async function perguntar(texto){
+  if (!cfg.key){ abrirCfg(); legenda('⚠ Coloque sua chave da API nas configurações.'); return '[triste] Preciso da chave da API para pensar.'; }
+  historico.push({role:'user', content: texto});
+  historico = historico.slice(-16);
+  while (historico.length && historico[0].role !== 'user') historico.shift();
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model: cfg.model, max_tokens: 400, system: SYSTEM(), messages: historico})
+  });
+  if (!r.ok){
+    historico.pop();
+    let msg = 'Erro ' + r.status;
+    try { const j = await r.json(); msg += ': ' + (j.error && j.error.message || ''); } catch(e){}
+    throw new Error(msg);
+  }
+  const j = await r.json();
+  const out = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
+  historico.push({role:'assistant', content: out || '[neutro] ...'});
+  return out;
+}
+
+function separarEmocao(txt){
+  const m = txt.match(/^\s*\[([\wáéíóúãõç]+)\]\s*/i);
+  let em = 'neutro', resto = txt;
+  if (m){ em = m[1].toLowerCase(); resto = txt.slice(m[0].length); }
+  resto = resto.replace(/\[[^\]]*\]/g, '').replace(/[*#_`>]/g, '').trim();
+  return {em, resto};
+}
+
+// ====================== OUVIR ======================
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, ouvindo = false, ocupado = false, contAtivo = false;
+function normaliza(s){ return s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+
+function ouvirUmaVez(){
+  return new Promise((res, rej) => {
+    if (!SR){ rej(new Error('Este navegador não tem reconhecimento de voz. Use o Google Chrome.')); return; }
+    rec = new SR(); rec.lang = 'pt-BR'; rec.interimResults = false; rec.maxAlternatives = 1; rec.continuous = false;
+    let ok = false;
+    rec.onresult = e => { ok = true; res(e.results[0][0].transcript); };
+    rec.onerror = e => { if (!ok) rej(new Error(e.error)); };
+    rec.onend = () => { ouvindo = false; if (!ok) rej(new Error('no-speech')); };
+    ouvindo = true;
+    try { rec.start(); } catch(e){ rej(e); }
+  });
+}
+
+async function conversar(textoPronto){
+  if (ocupado) return;
+  ocupado = true; contato();
+  try {
+    let texto = textoPronto;
+    if (!texto){ setState('listening'); texto = await ouvirUmaVez(); }
+    texto = (texto || '').trim();
+    if (!texto) throw new Error('no-speech');
+    contato();
+    legenda('🗣 ' + texto, 3500);
+    setState('thinking');
+    const resp = await perguntar(texto);
+    let {em, resto} = separarEmocao(resp);
+    if (em === 'dormir'){ setState('idle'); setExpr('sonolento'); await falar(resto || 'Boa noite!'); dormir(); return; }
+    setExpr(em, 0);
+    legenda(resto, Math.max(4000, resto.length*80));
+    await falar(resto);
+    setExpr(em, 3500);
+  } catch(err){
+    const m = String(err && err.message || err);
+    if (m === 'no-speech' || m === 'aborted'){ /* silêncio */ }
+    else if (m === 'not-allowed' || m === 'service-not-allowed'){ legenda('⚠ Permita o uso do microfone para o Chrome.', 7000); setExpr('triste', 5000); }
+    else if (m === 'network'){ legenda('⚠ Sem internet para reconhecer a voz.', 6000); setExpr('triste', 5000); }
+    else { legenda('⚠ ' + m, 8000); setExpr('confuso', 5000); }
+  } finally {
+    if (state !== 'sleep') setState('idle');
+    ocupado = false; ultimoContato = now();
+    if (cfg.cont) setTimeout(loopContinuo, 600);
+  }
+}
+
+// escuta contínua: espera ouvir o nome (também acorda o robô)
+async function loopContinuo(){
+  if (!cfg.cont || ocupado || contAtivo || demoAtivo || document.getElementById('cfg').classList.contains('on')) return;
+  contAtivo = true;
+  try {
+    const t = await ouvirUmaVez();
+    const n = normaliza(t), w = normaliza(cfg.wake || 'eletron');
+    const idx = n.indexOf(w);
+    contAtivo = false;
+    if (idx >= 0){
+      const dormia = state === 'sleep';
+      contato();
+      const depois = t.slice(idx + w.length).replace(/^[\s,.!?]+/, '');
+      if (dormia) await new Promise(r => setTimeout(r, 900));
+      if (depois.length > 3) conversar(depois);
+      else { setExpr('feliz', 3000); await falar(dormia ? 'Opa, acordei! Pode falar.' : 'Oi! Pode falar.'); setState('idle'); conversar(); }
+      return;
+    }
+  } catch(e){ contAtivo = false; }
+  setTimeout(loopContinuo, 300);
+}
+
+// ====================== DEMONSTRAÇÃO ======================
+let demoAtivo = false;
+async function demo(){
+  if (demoAtivo) return; demoAtivo = true;
+  $('cfg').classList.remove('on'); iniciado = true; $('dica').style.display = 'none';
+  if (rec){ try{ rec.abort(); }catch(e){} }
+  for (const e of ['feliz','animado','surpreso','pensativo','confuso','triste','bravo','apaixonado','envergonhado','piscadela','sonolento']){
+    if (!demoAtivo) break;
+    setState('idle'); setExpr(e, 0); legenda(NOMES[e], 1900, true);
+    await new Promise(r => setTimeout(r, 2200));
+  }
+  if (demoAtivo){ legenda('Dormindo (toque para acordar)', 2500, true); dormir(); }
+  demoAtivo = false;
+}
+
+// ====================== TELA LIGADA / TELA CHEIA ======================
+let wakeLock = null;
+async function manterTela(){ try { if ('wakeLock' in navigator){ wakeLock = await navigator.wakeLock.request('screen'); } } catch(e){} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') manterTela(); });
+async function telaCheia(){
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch(e){}
+  try { await screen.orientation.lock(cfg.modo === 'empe' ? 'portrait' : 'landscape'); } catch(e){}
+}
+
+// ====================== TOQUES ======================
+let pressT = 0, longo = false, iniciado = false, ultimoToque = 0, toqueT = 0;
+function inicio(){
+  if (iniciado) return; iniciado = true;
+  document.getElementById('dica').style.display = 'none';
+  telaCheia(); manterTela();
+  if (!cfg.key){ abrirCfg(); return; }
+  setExpr('animado', 3000);
+  falar('Oi! Eu sou o Elétron. Toque na tela ou me chame pelo nome.').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
+}
+function carinho(){
+  pararFala();
+  const op = Math.random() < 0.5 ? 'apaixonado' : 'envergonhado';
+  setState('idle'); setExpr(op, 0);
+  falar(['Hihi, faz cócegas!', 'Ownn, obrigado!', 'Que carinho bom!'][Math.floor(Math.random()*3)]).then(()=>{ setState('idle'); setExpr(op, 2500); });
+}
+cv.addEventListener('pointerdown', () => { prepararAudio(); longo = false; pressT = setTimeout(() => { longo = true; abrirCfg(); }, 2000); });
+cv.addEventListener('pointerup', () => {
+  clearTimeout(pressT);
+  if (longo) return;
+  if (!iniciado){ inicio(); return; }
+  if (demoAtivo){ demoAtivo = false; }
+  if (state === 'sleep'){ contato(); return; }
+  const t = now();
+  if (t - ultimoToque < 350){ clearTimeout(toqueT); ultimoToque = 0; contato(); carinho(); return; }
+  ultimoToque = t;
+  toqueT = setTimeout(() => {
+    contato();
+    if (state === 'speaking'){ pararFala(); setState('idle'); return; }
+    if (ouvindo && rec){ try { rec.abort(); } catch(e){} }
+    contAtivo = false;
+    setTimeout(() => conversar(), 150);
+  }, 360);
+});
+cv.addEventListener('pointercancel', () => clearTimeout(pressT));
+
+// ====================== TELA DE CONFIG ======================
+const $ = id => document.getElementById(id);
+function abrirCfg(){
+  if (rec){ try{ rec.abort(); }catch(e){} }
+  $('k').value = cfg.key; $('mod').value = cfg.model; $('wake').value = cfg.wake; $('cont').checked = cfg.cont;
+  $('leg').checked = cfg.leg; $('flip').checked = cfg.flip; $('pitch').value = cfg.pitch; $('rate').value = cfg.rate; $('extra').value = cfg.extra;
+  $('sono').value = cfg.sono;
+  $('modo').value = cfg.modo; $('olhoY').value = cfg.olhoY; $('reatorY').value = cfg.reatorY; $('reatorTam').value = cfg.reatorTam; $('guias').checked = cfg.guias;
+  $('vozTipo').value = cfg.vozTipo; $('elKey').value = cfg.elKey; $('elVoz').value = cfg.elVoz; $('elModelo').value = cfg.elModelo; $('gKey').value = cfg.gKey; $('gVoz').value = cfg.gVoz; $('efeito').value = cfg.efeito; $('efv').textContent = cfg.efeito; mostrarCaixasVoz();
+  $('oyv').textContent = cfg.olhoY; $('ryv').textContent = cfg.reatorY; $('rtv').textContent = cfg.reatorTam;
+  loadVoices(); if (cfg.voice) $('voz').value = cfg.voice;
+  $('pv').textContent = cfg.pitch; $('rv').textContent = cfg.rate;
+  $('cfg').classList.add('on');
+}
+function lerCfg(){
+  cfg.key = $('k').value.trim(); cfg.model = $('mod').value; cfg.wake = $('wake').value.trim() || 'Elétron';
+  cfg.cont = $('cont').checked; cfg.leg = $('leg').checked; cfg.flip = $('flip').checked; cfg.voice = $('voz').value;
+  cfg.pitch = +$('pitch').value; cfg.rate = +$('rate').value; cfg.extra = $('extra').value.trim();
+  cfg.sono = Math.max(0, +$('sono').value || 0);
+  cfg.modo = $('modo').value; cfg.olhoY = +$('olhoY').value; cfg.reatorY = +$('reatorY').value; cfg.reatorTam = +$('reatorTam').value; cfg.guias = $('guias').checked;
+  cfg.vozTipo = $('vozTipo').value; cfg.elKey = $('elKey').value.trim(); cfg.elVoz = $('elVoz').value.trim() || 'JBFqnCBsd6RMkjVDRZzb'; cfg.elModelo = $('elModelo').value;
+  cfg.gKey = $('gKey').value.trim(); cfg.gVoz = $('gVoz').value.trim() || 'pt-BR-Chirp3-HD-Charon'; cfg.efeito = +$('efeito').value; aplicarEfeito();
+  posicionarTextos();
+}
+$('pitch').oninput = () => $('pv').textContent = $('pitch').value;
+$('rate').oninput = () => $('rv').textContent = $('rate').value;
+// ajustes ao vivo (dá para ver atrás do painel ao soltar)
+for (const id of ['olhoY','reatorY','reatorTam']) $(id).oninput = () => { cfg[id] = +$(id).value; $({olhoY:'oyv',reatorY:'ryv',reatorTam:'rtv'}[id]).textContent = $(id).value; posicionarTextos(); };
+$('guias').onchange = () => { cfg.guias = $('guias').checked; };
+$('modo').onchange = () => { cfg.modo = $('modo').value; posicionarTextos(); };
+function mostrarCaixasVoz(){ const t = $('vozTipo').value; $('boxEleven').style.display = t==='eleven' ? 'block' : 'none'; $('boxGoogle').style.display = t==='google' ? 'block' : 'none'; }
+$('vozTipo').onchange = mostrarCaixasVoz;
+$('grave').onclick = () => { $('pitch').value = 0.7; $('rate').value = 0.95; $('pv').textContent = '0.7'; $('rv').textContent = '0.95'; lerCfg(); falarCelular('Voz grave ativada. Todos os sistemas operando normalmente.').then(()=>setState('idle')); };
+$('efeito').oninput = () => { cfg.efeito = +$('efeito').value; $('efv').textContent = $('efeito').value; aplicarEfeito(); };
+$('salvar').onclick = () => {
+  lerCfg(); saveCfg(); $('cfg').classList.remove('on');
+  iniciado = true; $('dica').style.display = 'none'; telaCheia(); manterTela(); contato();
+  setExpr('feliz', 2500); falar('Configurações salvas!').then(()=>{ setState('idle'); if (cfg.cont) loopContinuo(); });
+};
+$('testar').onclick = () => { prepararAudio(); lerCfg(); falar('Olá. Eu sou o Elétron, assistente da Elétron3D. Todos os sistemas operando normalmente. Em que posso ajudar?').then(()=>setState('idle')); };
+$('demo').onclick = () => { lerCfg(); demo(); };
+$('limpar').onclick = () => { historico = []; legenda('Conversa apagada.', 2000, true); };
+</script>
+</body>
+</html>
