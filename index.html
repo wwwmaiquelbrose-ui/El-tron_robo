@@ -35,7 +35,7 @@
 <div id="legenda"></div>
 
 <div id="cfg">
-  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.8</small></h2>
+  <h2>⚙️ Configurações do Elétron <small style="font-size:12px;color:#888">versão 3.8.1</small></h2>
   <small>Toque e segure a tela por 2 segundos para abrir esta tela de novo. Dois toques rápidos = carinho.</small>
   <label>Chave da API da Anthropic (console.anthropic.com)</label>
   <input id="k" type="password" placeholder="sk-ant-..." autocomplete="off">
@@ -517,7 +517,7 @@ async function perguntar(texto){
     user_location:{type:'approximate', city:'Cristal', region:'Rio Grande do Sul', country:'BR', timezone:'America/Sao_Paulo'}}] : undefined;
   let msgs = historico.slice(), textos = [], tentativas = '';
   for (let volta = 0; volta < 3; volta++){
-    const corpo = JSON.stringify(Object.assign({model: cfg.model, max_tokens: 700, system: SYSTEM(), messages: msgs}, ferramentas ? {tools: ferramentas} : {}));
+    const corpo = JSON.stringify(Object.assign({model: cfg.model, max_tokens: cfg.internet ? 1800 : 900, system: SYSTEM(), messages: msgs}, ferramentas ? {tools: ferramentas} : {}));
     const chamar = (bearer) => fetch('https://api.anthropic.com/v1/messages', {method:'POST', body: corpo,
       headers: Object.assign({}, base, bearer ? {'authorization': 'Bearer ' + cfg.key} : {'x-api-key': cfg.key})});
     let r = await chamar(usaBearer); tentativas = (usaBearer ? 'Bearer ' : 'x-api-key ') + r.status;
@@ -533,7 +533,7 @@ async function perguntar(texto){
     if (j.stop_reason === 'pause_turn'){ msgs = msgs.concat([{role:'assistant', content: j.content}]); continue; }   // pesquisa longa: continua
     break;
   }
-  const out = textos.join(' ').replace(/\s+/g, ' ').trim();
+  const out = textos.join(' ').replace(/\s+/g, ' ').trim() || '[confuso] Me enrolei pesquisando. Pergunta de novo?';
   historico.push({role:'assistant', content: out || '[neutro] ...'});
   return out;
 }
